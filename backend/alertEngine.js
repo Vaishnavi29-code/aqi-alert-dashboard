@@ -2,6 +2,7 @@ require('dotenv').config();
 const mongoose = require('mongoose');
 const AQISnapshot = require('./models/AQISnapshot');
 const User = require('./models/User');
+const { sendAlertEmail } = require('./emailer');
 
 const CONSECUTIVE_READINGS_REQUIRED = 3; // avoid false alarms from one noisy reading
 
@@ -58,6 +59,11 @@ async function run() {
 
   console.log('\n--- Users who should be alerted ---');
   console.log(alerts);
+
+  console.log('\n--- Sending emails ---');
+  for (const alert of alerts) {
+    await sendAlertEmail(alert.user, alert.latest_value, alert.readings);
+  }
 
   await mongoose.disconnect();
   console.log('\nDone.');
