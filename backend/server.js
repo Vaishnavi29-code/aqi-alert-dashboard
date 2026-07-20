@@ -20,6 +20,16 @@ const io = new Server(server, {
 app.get('/', (req, res) => {
   res.send('AQI Alert backend is running.');
 });
+// Manual trigger for testing - broadcasts a fake update immediately
+app.get('/test-broadcast', (req, res) => {
+  io.emit('aqi-update', {
+    message: 'Manual test broadcast',
+    count: 5,
+    timestamp: new Date(),
+    sample: [{ city: 'Delhi', pollutant_id: 'PM2.5', avg_value: 999 }],
+  });
+  res.send('Broadcast sent!');
+});
 
 // This runs every time a new browser connects via Socket.io
 io.on('connection', (socket) => {

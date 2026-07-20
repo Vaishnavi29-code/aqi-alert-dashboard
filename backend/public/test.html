@@ -15,6 +15,12 @@
       document.getElementById('status').innerText = '✅ Connected! Socket ID: ' + socket.id;
       console.log('Connected to server:', socket.id);
     });
+    socket.on('aqi-update', (data) => {
+      console.log('Received live update:', data);
+      document.getElementById('status').innerText =
+        '📡 Live update received at ' + new Date(data.timestamp).toLocaleTimeString() +
+        ' — ' + data.count + ' new records';
+    });
 
     socket.on('disconnect', () => {
       document.getElementById('status').innerText = '❌ Disconnected';
