@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Socket.io Test</title>
+</head>
+<body>
+  <h1>Socket.io Connection Test</h1>
+  <p id="status">Connecting...</p>
+
+  <script src="http://localhost:5000/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io('http://localhost:5000');
+
+    socket.on('connect', () => {
+      document.getElementById('status').innerText = '✅ Connected! Socket ID: ' + socket.id;
+      console.log('Connected to server:', socket.id);
+    });
+
+    socket.on('disconnect', () => {
+      document.getElementById('status').innerText = '❌ Disconnected';
+    });
+  </script>
+</body>
+</html>
