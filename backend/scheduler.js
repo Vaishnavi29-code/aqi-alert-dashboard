@@ -48,14 +48,28 @@ async function fetchAndStore() {
       return;
     }
 
-    await AQISnapshot.insertMany(docs);
-    console.log(`✅ Stored ${docs.length} snapshots (skipped ${filtered.length - docs.length} invalid).`);
+        // Skip records we've already stored (CPCB only updates hourly)
+    const existing = await AQISnapshot.find({
+      last_update: { $in: [...new Set(docs.map((d) => d.last_update))] },
+    }).select('station pollutant_id last_update');
+
+    const seen = new Set(existing.map((e) => `${e.station}|${e.pollutant_id}|${e.last_update}`));
+    const freshDocs = docs.filter((d) => !seen.has(`${d.station}|${d.pollutant_id}|${d.last_update}`));
+
+    if (freshDocs.length === 0) {
+      console.log('No new data from CPCB since last fetch, skipping.');
+      return;
+    }
+
+    await AQISnapshot.insertMany(freshDocs);
+    console.log(`✅ Stored ${freshDocs.length} snapshots (skipped ${filtered.length - docs.length} invalid, ${docs.length - freshDocs.length} duplicates).`);
+
     // Broadcast the fresh data to every connected browser, instantly
     io.emit('aqi-update', {
       message: 'New AQI data available',
-      count: docs.length,
+      count: freshDocs.length,
       timestamp: new Date(),
-      sample: docs.slice(0, 5), // send a small sample, not all 288 records
+      sample: freshDocs.slice(0, 5),
     });
     console.log('📡 Broadcasted update to connected clients.');
   } catch (err) {
