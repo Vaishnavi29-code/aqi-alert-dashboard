@@ -10,6 +10,8 @@ app.use(express.json()); // lets Express read JSON data sent from the frontend
 
 const User = require('./models/User');
 
+const AQISnapshot = require('./models/AQISnapshot');
+
 // Socket.io needs a raw HTTP server to attach to (not just the Express app)
 const server = http.createServer(app);
 
@@ -63,6 +65,63 @@ app.get('/api/users/:email', async (req, res) => {
     res.json({ user });
   } catch (err) {
     res.status(500).json({ error: 'Failed to fetch user' });
+  }
+});
+
+// Latest reading for every city + pollutant combo
+app.get('/api/latest', async (req, res) => {
+  try {
+    const latest = await AQISnapshot.aggregate([
+      { $sort: { fetched_at: -1 } },
+      {
+        $group: {
+          _id: { city: '$city', pollutant_id: '$pollutant_id' },
+          latest_value: { $first: '$avg_value' },
+          last_update: { $first: '$last_update' },
+          fetched_at: { $first: '$fetched_at' },
+        },
+      },
+    ]);
+    res.json({ latest });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch latest readings' });
+  }
+});
+
+// Historical readings for charting
+app.get('/api/history/:city/:pollutant', async (req, res) => {
+  try {
+    const { city, pollutant } = req.params;
+    const hours = parseInt(req.query.hours) || 240;
+    const cutoff = new Date(Date.now() - hours * 60 * 60 * 1000);
+
+    const history = await AQISnapshot.find({
+      city,
+      pollutant_id: pollutant,
+      fetched_at: { $gt: cutoff },
+    })
+      .sort({ fetched_at: 1 })
+      .select('avg_value fetched_at');
+
+    res.json({ history });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch history' });
+  }
+});
+
+// Dominant (worst) pollutant for a city
+app.get('/api/dominant/:city', async (req, res) => {
+  try {
+    const result = await AQISnapshot.aggregate([
+      { $match: { city: req.params.city } },
+      { $sort: { fetched_at: -1 } },
+      { $group: { _id: '$pollutant_id', latest_value: { $first: '$avg_value' } } },
+      { $sort: { latest_value: -1 } },
+      { $limit: 1 },
+    ]);
+    res.json({ dominant: result[0] || null });
+  } catch (err) {
+    res.status(500).json({ error: 'Failed to fetch dominant pollutant' });
   }
 });
 
