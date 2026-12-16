@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState } from 'react';
 import axios from 'axios';
 import { io } from 'socket.io-client';
 import {
@@ -8,51 +8,72 @@ import {
 
 const API = 'http://localhost:5000';
 const CITIES = ['Delhi', 'Mumbai', 'Bengaluru', 'Kolkata', 'Chennai'];
-const STALE_HOURS = 3;
+const STALE_MS = 3 * 60 * 60 * 1000; // readings older than 3 hours are marked stale
 
 function Dashboard() {
   const [latest, setLatest] = useState([]);
   const [city, setCity] = useState('Delhi');
   const [history, setHistory] = useState([]);
   const [live, setLive] = useState(false);
+  // Bumped whenever the server announces new data, which re-runs the fetch effects
+  const [refreshKey, setRefreshKey] = useState(0);
 
-  const loadLatest = useCallback(async () => {
-    const res = await axios.get(`${API}/api/latest`);
-    setLatest(res.data.latest);
-  }, []);
+  // Latest reading for every city + pollutant
+  useEffect(() => {
+    let cancelled = false;
+    axios
+      .get(`${API}/api/latest`)
+      .then((res) => {
+        if (cancelled) return;
+        const now = Date.now(); // safe here: runs in a callback, not during render
+        setLatest(
+          res.data.latest.map((r) => ({
+            ...r,
+            stale: now - new Date(r.fetched_at).getTime() > STALE_MS,
+          }))
+        );
+      })
+      .catch((err) => console.error('Failed to load latest readings', err));
+    return () => { cancelled = true; };
+  }, [refreshKey]);
 
-  const loadHistory = useCallback(async () => {
-    const res = await axios.get(`${API}/api/history/${city}/PM2.5`);
+  // PM2.5 history for the selected city
+  useEffect(() => {
+    let cancelled = false;
+    axios
+      .get(`${API}/api/history/${city}/PM2.5`)
+      .then((res) => {
+        if (cancelled) return;
 
-    // Many stations report at the same time, so average the readings per fetch
-    const byTime = {};
-    res.data.history.forEach((h) => {
-      const key = h.fetched_at.slice(0, 16); // group by minute
-      if (!byTime[key]) byTime[key] = [];
-      byTime[key].push(h.avg_value);
-    });
+        // Many stations report at the same time, so average the readings per fetch
+        const byTime = {};
+        res.data.history.forEach((h) => {
+          const key = h.fetched_at.slice(0, 16); // group by minute
+          if (!byTime[key]) byTime[key] = [];
+          byTime[key].push(h.avg_value);
+        });
 
-    const points = Object.entries(byTime).map(([key, values]) => ({
-      time: new Date(key + 'Z').toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }),
-      value: Math.round(values.reduce((a, b) => a + b, 0) / values.length),
-    }));
-    setHistory(points);
-  }, [city]);
+        setHistory(
+          Object.entries(byTime).map(([key, values]) => ({
+            time: new Date(key + 'Z').toLocaleString([], {
+              day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit',
+            }),
+            value: Math.round(values.reduce((a, b) => a + b, 0) / values.length),
+          }))
+        );
+      })
+      .catch((err) => console.error('Failed to load history', err));
+    return () => { cancelled = true; };
+  }, [city, refreshKey]);
 
-  useEffect(() => { loadLatest(); }, [loadLatest]);
-  useEffect(() => { loadHistory(); }, [loadHistory]);
-
-  // Real-time: refetch whenever the server broadcasts new data
+  // Real-time: when the server broadcasts new data, trigger a refetch
   useEffect(() => {
     const socket = io(API);
     socket.on('connect', () => setLive(true));
     socket.on('disconnect', () => setLive(false));
-    socket.on('aqi-update', () => {
-      loadLatest();
-      loadHistory();
-    });
+    socket.on('aqi-update', () => setRefreshKey((k) => k + 1));
     return () => socket.disconnect();
-  }, [loadLatest, loadHistory]);
+  }, []);
 
   const cityCards = latest.filter((r) => r._id.city === city);
 
@@ -60,9 +81,6 @@ function Dashboard() {
     const row = latest.find((r) => r._id.city === c && r._id.pollutant_id === 'PM2.5');
     return { city: c, pm25: row ? row.latest_value : 0 };
   });
-
-  const isStale = (fetchedAt) =>
-    Date.now() - new Date(fetchedAt).getTime() > STALE_HOURS * 60 * 60 * 1000;
 
   return (
     <div className="max-w-4xl mx-auto mt-10 p-6 space-y-6">
@@ -88,9 +106,7 @@ function Dashboard() {
             <p className="text-sm text-gray-500">{r._id.pollutant_id}</p>
             <p className="text-3xl font-bold text-gray-800">{r.latest_value}</p>
             <p className="text-xs text-gray-400">{r.last_update}</p>
-            {isStale(r.fetched_at) && (
-              <p className="text-xs text-orange-500 mt-1">⚠ stale reading</p>
-            )}
+            {r.stale && <p className="text-xs text-orange-500 mt-1">⚠ stale reading</p>}
           </div>
         ))}
       </div>
