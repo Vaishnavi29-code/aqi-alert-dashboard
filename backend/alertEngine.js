@@ -69,4 +69,9 @@ async function run() {
   console.log('\nDone.');
 }
 
-run();
+module.exports = { shouldAlert, checkAllUsers };
+
+// Only run the demo when executed directly (node alertEngine.js), not when imported by tests
+if (require.main === module) {
+  run();
+}
