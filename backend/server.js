@@ -3,9 +3,9 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const cors = require('cors');
-
+const allowedOrigin = process.env.FRONTEND_URL || '*';
 const app = express();
-app.use(cors());
+app.use(cors({ origin: allowedOrigin }));
 app.use(express.json()); // lets Express read JSON data sent from the frontend
 
 const User = require('./models/User');
@@ -16,9 +16,7 @@ const AQISnapshot = require('./models/AQISnapshot');
 const server = http.createServer(app);
 
 const io = new Server(server, {
-  cors: {
-    origin: '*', // allow any frontend to connect for now (we'll restrict this later before deployment)
-  },
+  cors: { origin: allowedOrigin },
 });
 
 // Simple test route - just to confirm the server itself is alive

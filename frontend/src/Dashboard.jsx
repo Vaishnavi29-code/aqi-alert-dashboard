@@ -6,7 +6,7 @@ import {
   ResponsiveContainer, BarChart, Bar,
 } from 'recharts';
 
-const API = 'http://localhost:5000';
+const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 const CITIES = ['Delhi', 'Mumbai', 'Bengaluru', 'Kolkata', 'Chennai'];
 const STALE_MS = 3 * 60 * 60 * 1000; // readings older than 3 hours are marked stale
 

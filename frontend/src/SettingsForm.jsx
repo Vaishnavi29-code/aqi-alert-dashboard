@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import axios from 'axios';
+const API = import.meta.env.VITE_API_URL || 'http://localhost:5000';
 
-const CITIES = ['Delhi', 'Mumbai', 'Bangalore', 'Kolkata', 'Chennai'];
+const CITIES = ['Delhi', 'Mumbai', 'Bangaluru', 'Kolkata', 'Chennai'];
 
 function SettingsForm() {
   const [email, setEmail] = useState('');
@@ -15,7 +16,7 @@ function SettingsForm() {
     setStatus('saving');
 
     try {
-      await axios.post('http://localhost:5000/api/users', {
+      await axios.post(`${API}/api/users`, {
         email,
         city,
         threshold: Number(threshold),
