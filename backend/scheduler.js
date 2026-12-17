@@ -5,6 +5,7 @@ const axios = require('axios');
 const AQISnapshot = require('./models/AQISnapshot');
 const { server, io } = require('./server');
 const { cleanRecords, removeDuplicates } = require('./utils/records');
+const { runAlertCycle } = require('./alertEngine');
 
 const API_KEY = process.env.CPCB_API_KEY;
 const RESOURCE_ID = '3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69';
@@ -61,6 +62,13 @@ async function fetchAndStore() {
       sample: freshDocs.slice(0, 5),
     });
     console.log('📡 Broadcasted update to connected clients.');
+    // New data arrived: check every user's threshold and send alerts
+    try {
+      const sent = await runAlertCycle();
+      console.log(`📧 Alert cycle complete: ${sent} email(s) sent.`);
+    } catch (err) {
+      console.error('❌ Alert cycle failed:', err.message);
+    }
   } catch (err) {
     console.error('❌ Error in fetchAndStore:', err.response?.data || err.message);
   } finally {

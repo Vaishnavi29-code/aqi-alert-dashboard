@@ -4,29 +4,40 @@ const AQISnapshot = require('./models/AQISnapshot');
 const User = require('./models/User');
 const { sendAlertEmail } = require('./emailer');
 
-const CONSECUTIVE_READINGS_REQUIRED = 3; // avoid false alarms from one noisy reading
+const CONSECUTIVE_READINGS_REQUIRED = 3; // distinct hourly updates, not rows
+const COOLDOWN_MS = 24 * 60 * 60 * 1000; // at most one alert email per user per 24h
 
-// Check the last N readings for a city+pollutant, return true only if ALL exceed threshold
+// Average all stations within each CPCB hourly update, then check the newest 3 hours
 async function shouldAlert(city, pollutant, threshold) {
-  const recentReadings = await AQISnapshot.find({ city, pollutant_id: pollutant })
-    .sort({ fetched_at: -1 })
-    .limit(CONSECUTIVE_READINGS_REQUIRED);
+  const hourly = await AQISnapshot.aggregate([
+    { $match: { city, pollutant_id: pollutant } },
+    {
+      $group: {
+        _id: '$last_update', // one group per hourly CPCB update
+        avg: { $avg: '$avg_value' },
+        at: { $max: '$fetched_at' },
+      },
+    },
+    { $sort: { at: -1 } },
+    { $limit: CONSECUTIVE_READINGS_REQUIRED },
+  ]);
 
-  if (recentReadings.length < CONSECUTIVE_READINGS_REQUIRED) {
-    return { alert: false, reason: 'not_enough_data', readings: recentReadings };
+  const readings = hourly.map((h) => Math.round(h.avg * 10) / 10); // newest first
+
+  if (readings.length < CONSECUTIVE_READINGS_REQUIRED) {
+    return { alert: false, reason: 'not_enough_data', readings };
   }
 
-  const allExceed = recentReadings.every((r) => r.avg_value > threshold);
+  const allExceed = readings.every((v) => v > threshold);
 
   return {
     alert: allExceed,
     reason: allExceed ? 'threshold_exceeded' : 'below_threshold',
-    readings: recentReadings.map((r) => r.avg_value),
-    latest_value: recentReadings[0].avg_value,
+    readings,
+    latest_value: readings[0],
   };
 }
 
-// Go through every user, check their personal threshold, and collect who needs alerting
 async function checkAllUsers() {
   const users = await User.find();
   const alertsToSend = [];
@@ -39,39 +50,50 @@ async function checkAllUsers() {
     );
 
     if (result.alert) {
-      alertsToSend.push({
-        user,
-        latest_value: result.latest_value,
-        readings: result.readings,
-      });
+      alertsToSend.push({ user, latest_value: result.latest_value, readings: result.readings });
     }
   }
 
   return alertsToSend;
 }
 
-// --- Demo runner ---
+function inCooldown(user, now = Date.now()) {
+  return Boolean(user.last_alerted_at) && now - user.last_alerted_at.getTime() < COOLDOWN_MS;
+}
+
+// Check every user, email the ones who need it (respecting the cooldown), return how many were sent
+async function runAlertCycle() {
+  const alerts = await checkAllUsers();
+  let sent = 0;
+
+  for (const { user, latest_value, readings } of alerts) {
+    if (inCooldown(user)) {
+      console.log(`Skipping ${user.email}: already alerted in the last 24h.`);
+      continue;
+    }
+
+    const ok = await sendAlertEmail(user, latest_value, readings);
+    if (ok) {
+      // Only start the cooldown if the email actually went out
+      await User.updateOne({ _id: user._id }, { last_alerted_at: new Date() });
+      sent++;
+    }
+  }
+
+  return sent;
+}
+
+module.exports = { shouldAlert, checkAllUsers, runAlertCycle, inCooldown };
+
+// Manual run: node alertEngine.js
 async function run() {
   await mongoose.connect(process.env.MONGO_URI);
   console.log('MongoDB connected.\n');
-
-  const alerts = await checkAllUsers();
-
-  console.log('\n--- Users who should be alerted ---');
-  console.log(alerts);
-
-  console.log('\n--- Sending emails ---');
-  for (const alert of alerts) {
-    await sendAlertEmail(alert.user, alert.latest_value, alert.readings);
-  }
-
+  const sent = await runAlertCycle();
+  console.log(`\nDone. ${sent} email(s) sent.`);
   await mongoose.disconnect();
-  console.log('\nDone.');
 }
 
-module.exports = { shouldAlert, checkAllUsers };
-
-// Only run the demo when executed directly (node alertEngine.js), not when imported by tests
 if (require.main === module) {
   run();
 }
