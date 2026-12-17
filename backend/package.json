@@ -1,6 +1,7 @@
 {
   "scripts": {
-    "test": "jest --runInBand"
+    "test": "jest --runInBand",
+    "start": "node scheduler.js"
   },
   "jest": {
     "testEnvironment": "node",
