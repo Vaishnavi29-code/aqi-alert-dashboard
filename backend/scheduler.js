@@ -3,7 +3,7 @@ const mongoose = require('mongoose');
 const cron = require('node-cron');
 const axios = require('axios');
 const AQISnapshot = require('./models/AQISnapshot');
-const { server, io } = require('./server');
+
 const { cleanRecords, removeDuplicates } = require('./utils/records');
 const { runAlertCycle } = require('./alertEngine');
 const { app, server, io } = require('./server');
