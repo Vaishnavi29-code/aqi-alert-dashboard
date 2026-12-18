@@ -6,6 +6,7 @@ const AQISnapshot = require('./models/AQISnapshot');
 const { server, io } = require('./server');
 const { cleanRecords, removeDuplicates } = require('./utils/records');
 const { runAlertCycle } = require('./alertEngine');
+const { app, server, io } = require('./server');
 
 const API_KEY = process.env.CPCB_API_KEY;
 const RESOURCE_ID = '3b01bcb8-0b14-4abf-b6f2-c1bfd384ba69';
@@ -75,6 +76,15 @@ async function fetchAndStore() {
     isRunning = false; // always release the guard, even after an error
   }
 }
+// Called by an external scheduler (GitHub Actions), so the free Render instance can sleep between runs
+app.post('/api/cron/refresh', async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  if (!secret || req.get('x-cron-secret') !== secret) {
+    return res.status(401).json({ error: 'Unauthorized' });
+  }
+  await fetchAndStore(); // handles its own errors and the overlap guard
+  res.json({ ok: true });
+});
 
 async function start() {
   await mongoose.connect(process.env.MONGO_URI);

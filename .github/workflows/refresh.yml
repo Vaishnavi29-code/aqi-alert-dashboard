@@ -1,0 +1,17 @@
+name: Refresh AQI data
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch: # lets you run it by hand from the Actions tab
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger backend refresh
+        run: |
+          curl --fail --silent --show-error \
+            --max-time 150 --retry 2 --retry-delay 10 \
+            -X POST "${{ secrets.BACKEND_URL }}/api/cron/refresh" \
+            -H "x-cron-secret: ${{ secrets.CRON_SECRET }}"
